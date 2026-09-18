@@ -3101,7 +3101,9 @@ function App() {
                 }}
                 ref={entryInputRef}
                 spellCheck={false}
-                value={entryLineValue}
+                // Keep selection stable when focus reveals the editable expression.
+                // The separate entry-render below displays the evaluated result.
+                value={expression}
               />
               <div className="entry-render" aria-hidden="true">
                 {renderMathExpression(entryLineValue)}
