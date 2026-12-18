@@ -1677,3 +1677,148 @@ button:focus-visible {
 .object-key-strip .calc-key {
   grid-area: auto;
 }
+
+/* The entry is a textarea so long expressions can wrap. Short ones keep the
+   big single line: the textarea sits on the line's centre, carrying only the
+   caret while .entry-render draws the text. */
+.entry-input {
+  resize: none;
+}
+
+.calculator-deck .entry-line:not(.long) .entry-input {
+  inset: 50% 0 auto 0;
+  height: 1.1em;
+  min-height: 0;
+  transform: translateY(-50%);
+}
+
+/* Past ~16 characters the line shrinks and wraps instead of scrolling away. */
+.calculator-deck .entry-line.long {
+  align-items: stretch;
+  min-height: 0;
+}
+
+.calculator-deck .entry-line.long .entry-input,
+.calculator-deck .entry-line.long .entry-render {
+  min-height: 0;
+  font-size: 34px;
+  line-height: 1.18;
+  white-space: pre-wrap;
+  word-break: break-all;
+  text-overflow: clip;
+}
+
+.calculator-deck .entry-line.longer .entry-input,
+.calculator-deck .entry-line.longer .entry-render {
+  font-size: 24px;
+}
+
+.calculator-deck .entry-line.long .entry-render {
+  flex-wrap: wrap;
+  align-content: center;
+  padding: 6px 0;
+}
+
+.calculator-deck .entry-line.long .entry-render .math-run {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* While editing a long line, show the textarea's own text so the caret and
+   the wrapped text always agree. */
+.calculator-deck .entry-line.long.editing .entry-input {
+  position: relative;
+  inset: auto;
+  height: auto;
+  padding: 6px 0;
+  color: #f4f8ff;
+  field-sizing: content;
+}
+
+.calculator-deck .entry-line.long.editing .entry-input::selection {
+  color: #f4f8ff;
+}
+
+.calculator-deck .entry-line.long.editing .entry-render {
+  display: none;
+}
+
+/* Stored values (t = …) and the last result, as insertable chips. */
+.variable-strip {
+  order: 11;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.variable-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(110, 231, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(110, 231, 255, 0.06);
+  color: rgba(244, 248, 255, 0.82);
+  font: inherit;
+  font-size: 12px;
+}
+
+button.variable-chip {
+  gap: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.variable-chip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.variable-chip:hover,
+.variable-chip:hover {
+  border-color: rgba(110, 231, 255, 0.5);
+}
+
+.variable-chip span {
+  color: rgba(110, 231, 255, 0.95);
+  font-weight: 650;
+}
+
+.variable-chip strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.variable-chip .variable-forget {
+  padding: 3px 9px 3px 0;
+  opacity: 0.5;
+}
+
+.variable-chip .variable-forget:hover {
+  opacity: 1;
+}
+
+/* Long expressions must not push the panel wider than its window. */
+.display-strip {
+  min-width: 0;
+}
+
+/* The committed line above the result wraps too, so the whole expression
+   stays readable after pressing =. */
+.expression-display {
+  flex-wrap: wrap;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.expression-display .math-run {
+  white-space: pre-wrap;
+  word-break: break-all;
+}

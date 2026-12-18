@@ -7,6 +7,8 @@ import {
   formatNumberForExpression,
   makeAnalysis,
   normalizeExpressionForMath,
+  parseAssignment,
+  resolveExpression,
   parseComplex,
   parseSimpleDivision,
   parseVector,
@@ -169,5 +171,35 @@ describe('powered function notation', () => {
     const expected = 4 + 4 * Math.log(2) * t + 2 * Math.log(2) ** 2 * t ** 2
     expect(evaluateNumeric('4+(4*ln(2))*2.28709385+(2ln^2(2))*(2.28709385)^2', 'rad'))
       .toBeCloseTo(expected, 10)
+  })
+})
+
+describe('stored variables and ans', () => {
+  it('recognises plain-name assignments but not equations or graph variables', () => {
+    expect(parseAssignment('t = 2.28709385')).toEqual({ name: 't', body: '2.28709385' })
+    expect(parseAssignment('rate=ln(2)')).toEqual({ name: 'rate', body: 'ln(2)' })
+    expect(parseAssignment('y = x^2')).toBeNull()
+    expect(parseAssignment('x^2 + y^2 = 9')).toBeNull()
+    expect(parseAssignment('sphere(r=3)')).toBeNull()
+    expect(parseAssignment('ln = 3')).toBeNull()
+    expect(parseAssignment('ans = 3')).toBeNull()
+  })
+
+  it('substitutes stored values, including implicit products and ans', () => {
+    const t = 2.28709385
+    const scope = { t, ans: 10 }
+    const expected = 4 + 4 * Math.log(2) * t + 2 * Math.log(2) ** 2 * t ** 2
+    expect(evaluateNumeric(resolveExpression('4 + 4ln(2)t + 2ln²(2)t²', scope), 'rad'))
+      .toBeCloseTo(expected, 10)
+    expect(evaluateNumeric(resolveExpression('ans/2 + 2t', scope), 'rad')).toBeCloseTo(5 + 2 * t, 10)
+    expect(evaluateNumeric(resolveExpression('u = 3t', scope), 'rad')).toBeCloseTo(3 * t, 10)
+    expect(evaluateNumeric(resolveExpression('t^-1', { t: 4 }), 'rad')).toBeCloseTo(0.25, 12)
+  })
+
+  it('leaves expressions without stored names untouched', () => {
+    expect(resolveExpression('<3, 4>', { t: 2 })).toBe('<3, 4>')
+    expect(resolveExpression('sphere(r=3)', { t: 2 })).toBe('sphere(r=3)')
+    expect(resolveExpression('1e5 + 2', { e: 3 })).toBe('1e5 + 2')
+    expect(resolveExpression('x^2 - t', { t: 2 })).toBe('x^2-(2)')
   })
 })

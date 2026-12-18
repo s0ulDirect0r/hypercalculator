@@ -96,7 +96,9 @@ import {
   isDisplayMathKind,
   makeAnalysis,
   normalizeExpressionForMath,
+  parseAssignment,
   parseSimpleDivision,
+  resolveExpression,
   plainFromVulgarFraction,
   shouldContinueEvaluatedResult,
   toggleSign,
@@ -1987,7 +1989,12 @@ function App() {
   const initialExpression = formatExpressionInput('0')
   const isEmbeddedContext = Boolean(document.documentElement.dataset.context)
   const [expression, setExpression] = useState(initialExpression)
+  // committedInput is what was typed; committedExpression is the same thing with
+  // stored variables and `ans` swapped for numbers, which is what gets analysed.
+  const [committedInput, setCommittedInput] = useState(initialExpression)
   const [committedExpression, setCommittedExpression] = useState(initialExpression)
+  const [variables, setVariables] = useState<Record<string, number>>({})
+  const [ans, setAns] = useState<number | null>(null)
   const [angleMode, setAngleMode] = useState<AngleMode>('deg')
   const [calculatorMode, setCalculatorMode] = useState<CalculatorMode>('basic')
   const [visualizationMode, setVisualizationMode] = useState<VisualizationMode>('auto')
@@ -2011,7 +2018,7 @@ function App() {
     () => geometryComposerDefaults.circle,
   )
   const [entryLineFocused, setEntryLineFocused] = useState(false)
-  const entryInputRef = useRef<HTMLInputElement | null>(null)
+  const entryInputRef = useRef<HTMLTextAreaElement | null>(null)
   const [embeddedViewportHeight, setEmbeddedViewportHeight] = useState<number | null>(() => {
     if (!document.documentElement.dataset.context) {
       return null
@@ -2041,7 +2048,7 @@ function App() {
   )
 
   const isDisplayObject = isDisplayMathKind(mathAnalysis.kind)
-  const hasPendingExpression = expression.trim() !== committedExpression.trim()
+  const hasPendingExpression = expression.trim() !== committedInput.trim()
 
   const inspectedActiveValue = useMemo(
     () =>
@@ -2074,7 +2081,7 @@ function App() {
     if (mathAnalysis.kind === 'function2d') {
       if (analysisMode === 'derivative') {
         return [
-          ['source f(x)', displayExpression(committedExpression)],
+          ['source f(x)', displayExpression(committedInput)],
           [
             "f'(x)",
             mathAnalysis.symbolicDerivative
@@ -2092,7 +2099,7 @@ function App() {
 
       if (analysisMode === 'integral') {
         return [
-          ['source f(x)', displayExpression(committedExpression)],
+          ['source f(x)', displayExpression(committedInput)],
           [
             'F(x)',
             mathAnalysis.symbolicIntegral
@@ -2282,6 +2289,7 @@ function App() {
     analysisMode,
     evaluated,
     committedExpression,
+    committedInput,
     inspectX,
     inspectedActiveValue,
     inspectedSlope,
@@ -2312,10 +2320,20 @@ function App() {
       setVisualizationMode(options.nextVisualizationMode)
     }
 
-    const nextAnalysis = makeAnalysis(nextExpression, angleMode, nextVisualizationMode, nextAnalysisMode)
-    const nextEvaluation = evaluateMathAnalysis(nextExpression, angleMode, nextAnalysis)
+    const scope = ans === null ? variables : { ...variables, ans }
+    const resolvedExpression = resolveExpression(nextExpression, scope)
+    const assignment = parseAssignment(nextExpression)
+    const nextAnalysis = makeAnalysis(resolvedExpression, angleMode, nextVisualizationMode, nextAnalysisMode)
+    const nextEvaluation = evaluateMathAnalysis(resolvedExpression, angleMode, nextAnalysis)
+    const nextNumeric =
+      (nextAnalysis.kind === 'scalar' || nextAnalysis.kind === 'ratio') &&
+      nextEvaluation.numeric !== null &&
+      Number.isFinite(nextEvaluation.numeric)
+        ? nextEvaluation.numeric
+        : null
     setExpression(nextExpression)
-    setCommittedExpression(nextExpression)
+    setCommittedInput(nextExpression)
+    setCommittedExpression(resolvedExpression)
     setLastActionWasEvaluation(false)
 
     if (nextEvaluation.valid) {
@@ -2323,8 +2341,24 @@ function App() {
         setCanvasVisible(true)
       }
 
+      if (nextNumeric !== null) {
+        setAns(nextNumeric)
+        if (assignment) {
+          setVariables((current) => ({ ...current, [assignment.name]: nextNumeric }))
+        }
+      }
+
       setHistory((items) =>
-        [{ expression: nextExpression, value: nextEvaluation.label }, ...items].slice(0, 7),
+        [
+          {
+            expression: nextExpression,
+            value:
+              assignment && nextNumeric !== null
+                ? `${assignment.name} = ${nextEvaluation.label}`
+                : nextEvaluation.label,
+          },
+          ...items,
+        ].slice(0, 7),
       )
     }
 
@@ -2367,8 +2401,9 @@ function App() {
     draftGeometryExpression(geometryComposerKind, fields)
   }
 
-  const handleExpressionChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const rawValue = event.target.value.replace(/^(-?)0+(?=\d)/, '$1')
+  const handleExpressionChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    // The entry wraps like a paragraph but is still one expression.
+    const rawValue = event.target.value.replace(/[\r\n]+/g, '').replace(/^(-?)0+(?=\d)/, '$1')
     setExpression(rawValue)
     setLastActionWasEvaluation(false)
   }
@@ -2506,6 +2541,7 @@ function App() {
     switch (token) {
       case 'AC':
         setExpression('0')
+        setCommittedInput('0')
         setCommittedExpression('0')
         setAnalysisMode('function')
         setVisualizationMode('auto')
@@ -2903,10 +2939,17 @@ function App() {
     { icon: <Square size={15} />, kind: 'plane' },
   ]
   const geometryComposerFieldsForKind = geometryComposerConfig[geometryComposerKind].fields
+  const variableEntries = Object.entries(variables)
+  const insertName = (name: string) => {
+    setExpression((current) => appendToken(getAppendBaseExpression(current, name), name))
+    setLastActionWasEvaluation(false)
+  }
   const entryLineValue =
     lastActionWasEvaluation && !entryLineFocused && evaluated.valid && !hasPendingExpression
       ? resultLabel
       : expression
+  const entryLength = (entryLineFocused ? expression : entryLineValue).length
+  const entryLengthClass = entryLength > 34 ? 'long longer' : entryLength > 11 ? 'long' : ''
   const embeddedViewportStyle =
     isEmbeddedContext && (embeddedViewportHeight !== null || viewportResizePreviewHeight !== null)
       ? ({
@@ -3074,15 +3117,15 @@ function App() {
         <section className={`calculator-deck ${calculatorMode}-mode ${historyOpen ? 'history-open' : ''}`}>
           <div className={`display-strip ${isDisplayObject || hasPendingExpression ? 'function-display' : ''}`}>
             <div className="expression-display" aria-label="Expression display">
-              {renderMathExpression(committedExpression)}
+              {renderMathExpression(committedInput)}
             </div>
             <div
               className={`entry-line ${entryLineFocused ? 'editing' : 'rendered'} ${
                 evaluated.valid || hasPendingExpression ? '' : 'error'
-              }`}
+              } ${entryLengthClass}`}
               onClick={() => entryInputRef.current?.focus()}
             >
-              <input
+              <textarea
                 aria-label="Entry line"
                 className="entry-input"
                 onBlur={() => setEntryLineFocused(false)}
@@ -3096,10 +3139,12 @@ function App() {
                     return
                   }
                   if (event.key === 'Enter') {
+                    event.preventDefault()
                     commitEvaluation()
                   }
                 }}
                 ref={entryInputRef}
+                rows={1}
                 spellCheck={false}
                 // Keep selection stable when focus reveals the editable expression.
                 // The separate entry-render below displays the evaluated result.
@@ -3109,6 +3154,44 @@ function App() {
                 {renderMathExpression(entryLineValue)}
               </div>
             </div>
+            {(variableEntries.length > 0 || ans !== null) && (
+              <div className="variable-strip" aria-label="Stored values">
+                {ans !== null && (
+                  <button
+                    type="button"
+                    className="variable-chip"
+                    title="Insert ans (the last result)"
+                    onClick={() => insertName('ans')}
+                  >
+                    <span>ans</span>
+                    <strong>{formatValue(ans)}</strong>
+                  </button>
+                )}
+                {variableEntries.map(([name, value]) => (
+                  <span className="variable-chip" key={name}>
+                    <button type="button" title={`Insert ${name}`} onClick={() => insertName(name)}>
+                      <span>{name}</span>
+                      <strong>{formatValue(value)}</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className="variable-forget"
+                      aria-label={`Forget ${name}`}
+                      title={`Forget ${name}`}
+                      onClick={() =>
+                        setVariables((current) => {
+                          const next = { ...current }
+                          delete next[name]
+                          return next
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             {mathAnalysis.kind === 'function2d' && analysisMode !== 'function' && (
               <div className={`transform-line ${activeTransformExpression ? '' : 'unavailable'}`}>
                 <span>{functionSymbol} =</span>

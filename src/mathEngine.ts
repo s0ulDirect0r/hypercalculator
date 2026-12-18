@@ -324,6 +324,67 @@ export const normalizeExpressionForMath = (expression: string) => {
   }, '')
 }
 
+// Names the user can't assign: graph variables, constants and function names.
+const reservedVariableNames = new Set(['x', 'y', 'z', 'i', 'e', 'pi', 'tau', 'ans', 'rand', 'vec'])
+
+export type Assignment = { name: string; body: string }
+
+// `t = 2.287` stores a value. Only plain letter names work, because the
+// tokenizer reads a run of letters as one identifier (so `t1` would be t·1).
+export const parseAssignment = (expression: string): Assignment | null => {
+  const match = expression.trim().match(/^([A-Za-z]+)\s*=(?!=)\s*(.+)$/)
+  if (!match) {
+    return null
+  }
+
+  const [, name, body] = match
+  const lowered = name.toLowerCase()
+  if (reservedVariableNames.has(lowered) || mathFunctionNames.has(lowered)) {
+    return null
+  }
+
+  return { name, body }
+}
+
+export const isAssignableName = (name: string) =>
+  /^[A-Za-z]+$/.test(name) &&
+  !reservedVariableNames.has(name.toLowerCase()) &&
+  !mathFunctionNames.has(name.toLowerCase())
+
+// Swap stored names (and `ans`) for their values. Expressions without any
+// stored name come back untouched, so vectors, geometry and graphs keep their
+// own syntax.
+export const substituteVariables = (expression: string, variables: Record<string, number>) => {
+  const names = Object.keys(variables)
+  if (names.length === 0) {
+    return expression
+  }
+
+  const normalized = normalizeExpressionForMath(expression)
+  let replaced = false
+  const substituted = normalized.replace(/[A-Za-z]+/g, (letters, offset: number) => {
+    const value = variables[letters]
+    const previous = normalized[offset - 1]
+    const next = normalized[offset + letters.length]
+    // Skip function calls and the exponent marker inside numbers like 1e5.
+    if (value === undefined || next === '(' || (previous !== undefined && /[\d.]/.test(previous))) {
+      return letters
+    }
+
+    replaced = true
+    return `(${String(value)})`
+  })
+
+  return replaced ? substituted : expression
+}
+
+// What the analysis should evaluate: the right-hand side for an assignment,
+// with every stored name replaced by its value.
+export const resolveExpression = (expression: string, variables: Record<string, number>) => {
+  const assignment = parseAssignment(expression)
+  return substituteVariables(assignment ? assignment.body : expression, variables)
+}
+
 export const formatExpressionForDisplay = (expression: string, divideSymbol: '/' | '÷' = '÷') =>
   formatExpressionInput(expression)
     .replaceAll('nthRoot', 'ʸ√')
