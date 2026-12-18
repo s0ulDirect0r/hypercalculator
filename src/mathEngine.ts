@@ -216,13 +216,48 @@ export const expandFormattedFractions = (expression: string) =>
     (fraction) => `(${plainFromVulgarFraction[fraction]})`,
   )
 
+// Textbook notation puts a power on the function name: ln²(2) means (ln(2))².
+// Rewrite f^n(arg) to (f(arg))^n so the evaluator sees an ordinary power.
+const poweredFunctionPattern = new RegExp(
+  `(^|[^A-Za-z])(${[...mathFunctionNames].sort((a, b) => b.length - a.length).join('|')})\\^(\\d+(?:\\.\\d+)?)\\(`,
+)
+
+const expandPoweredFunctions = (expression: string) => {
+  let result = expression
+
+  for (let match = result.match(poweredFunctionPattern); match; match = result.match(poweredFunctionPattern)) {
+    const [whole, before, name, power] = match
+    const start = (match.index ?? 0) + before.length
+    const argumentStart = (match.index ?? 0) + whole.length
+    let depth = 1
+    let end = argumentStart
+
+    while (end < result.length && depth > 0) {
+      if (result[end] === '(') depth += 1
+      if (result[end] === ')') depth -= 1
+      end += 1
+    }
+
+    if (depth > 0) {
+      break
+    }
+
+    const argument = result.slice(argumentStart, end - 1)
+    result = `${result.slice(0, start)}(${name}(${argument}))^${power}${result.slice(end)}`
+  }
+
+  return result
+}
+
 export const normalizeExpressionForMath = (expression: string) => {
-  const compact = expandFormattedFractions(expandFormattedExponents(expression))
-    .replaceAll('−', '-')
-    .replaceAll('×', '*')
-    .replaceAll('÷', '/')
-    .replaceAll('π', 'pi')
-    .replace(/\s+/g, '')
+  const compact = expandPoweredFunctions(
+    expandFormattedFractions(expandFormattedExponents(expression))
+      .replaceAll('−', '-')
+      .replaceAll('×', '*')
+      .replaceAll('÷', '/')
+      .replaceAll('π', 'pi')
+      .replace(/\s+/g, ''),
+  )
   const tokens: MathToken[] = []
 
   for (let index = 0; index < compact.length; ) {

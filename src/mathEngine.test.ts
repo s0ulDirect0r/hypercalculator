@@ -152,3 +152,22 @@ describe('math object analysis', () => {
     expect(sphere.primitive3d?.kind).toBe('sphere')
   })
 })
+
+describe('powered function notation', () => {
+  it('reads f^n(x) and f²(x) as (f(x))^n', () => {
+    expect(normalizeExpressionForMath('ln^2(2)')).toBe('(ln(2))^2')
+    expect(normalizeExpressionForMath('ln²(2)')).toBe('(ln(2))^2')
+    expect(normalizeExpressionForMath('2ln^2(2)')).toBe('2*(ln(2))^2')
+    expect(normalizeExpressionForMath('sin²(x)+cos²(x)')).toBe('(sin(x))^2+(cos(x))^2')
+    expect(normalizeExpressionForMath('log^3(x+1)')).toBe('(log(x+1))^3')
+    expect(normalizeExpressionForMath('ln^2(ln(3)+1)')).toBe('(ln(ln(3)+1))^2')
+    expect(evaluateNumeric('sin²(0.7)+cos²(0.7)', 'rad')).toBeCloseTo(1, 12)
+  })
+
+  it('evaluates a Taylor-style sum with ln² terms', () => {
+    const t = 2.28709385
+    const expected = 4 + 4 * Math.log(2) * t + 2 * Math.log(2) ** 2 * t ** 2
+    expect(evaluateNumeric('4+(4*ln(2))*2.28709385+(2ln^2(2))*(2.28709385)^2', 'rad'))
+      .toBeCloseTo(expected, 10)
+  })
+})
